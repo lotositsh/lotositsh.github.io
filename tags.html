@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+
+<meta charset="utf-8"/>
+<link href="img/favicon.png" rel="icon" sizes="192x192" type="image/png"/>
+<html>
+<head>
+<title>TAGS</title>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<link href="css/index.css" rel="stylesheet"/>
+<link href="css/text.css" rel="stylesheet"/>
+<link href="css/tags.css" rel="stylesheet"/>
+<script src="css/script.js"></script>
+</head>
+<body> <div class="size1">
+<div class="header">
+<h2 id="pageTitle">TAGS</h2>
+</div>
+<div class="topnav">
+<a href="index.html">HOME</a>
+<a href="zen.html">ZEN</a>
+<a href="it.html">IT</a>
+<a href="soft.html">SOFT</a>
+<a href="apk.html">APK</a>
+<a href="live.html">LIVE</a>
+<a href="game.html">GAME</a>
+<a href="other.html">OTHER</a>
+<a href="w.html">W</a>
+<a href="tags.html">TAGS</a>
+<a href="about.html">CONTACT</a>
+<a href="#" id="searchLink">SEARCH</a>
+<script>
+  document.getElementById('searchLink').addEventListener('click', function(event) {
+    event.preventDefault(); // Prevent the default behavior of the link
+    var searchBox = document.getElementById('searchBox');
+    if (searchBox.style.display === 'none' || searchBox.style.display === '') {
+      searchBox.style.display = 'block';
+    } else {
+      searchBox.style.display = 'none';
+    }
+  });
+</script>
+<div id="searchBox" style="display: none;">
+<table border="0" cellpadding="0" cellspacing="0">
+<tr>
+<td colspan="2" style="font-family: Arial, Helvetica, sans-serif; font-size: 7.5pt;">
+<form accept-charset="utf-8" action="https://search.freefind.com/find.html" method="get" style="margin:0px; margin-top:4px;" target="_blank">
+<input name="si" type="hidden" value="41025751"/>
+<input name="pid" type="hidden" value="r"/>
+<input name="n" type="hidden" value="0"/>
+<input name="_charset_" type="hidden" value=""/>
+<input name="bcd" type="hidden" value="÷"/>
+<input name="query" size="15" type="text"/>
+<input type="submit" value="search"/>
+</form>
+</td>
+</tr>
+<tr>
+</tr>
+</table>
+</div>
+</div>
+
+<div id="tags-app"><div class="card"><p class="tags-note">Загрузка…</p></div></div>
+
+<script>
+(function () {
+  // Страницы, из которых собираются карточки. Если карточка есть в нескольких, берётся первая (порядок важен).
+  var SOURCES = ['index.html', 'it.html', 'apk.html', 'game.html', 'live.html', 'other.html', 'w.html', 'zen.html', 'soft.html'];
+  var CACHE_KEY = 'tagsIndex:v1';
+  var CACHE_TTL = 10 * 60 * 1000; // 10 минут; принудительно обновить: tags.html?refresh
+  var TAG_LINE = /^(?:#[^\s#]+\s*)+$/;
+
+  var app = document.getElementById('tags-app');
+  var titleEl = document.getElementById('pageTitle');
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function tagUrl(t) { return 'tags.html?tag=' + encodeURIComponent(t); }
+  function unique(v, i, arr) { return arr.indexOf(v) === i; }
+
+  function parsePage(html, pageUrl) {
+    var doc = new DOMParser().parseFromString(html, 'text/html');
+    var out = [];
+    doc.querySelectorAll('.card').forEach(function (card) {
+      var a = card.querySelector('h2 a');
+      if (!a) return;
+      var tags = [], desc = '';
+      card.querySelectorAll('p').forEach(function (p) {
+        var t = p.textContent.trim();
+        if (!t) return;
+        if (TAG_LINE.test(t)) {
+          t.match(/#[^\s#]+/g).forEach(function (x) { tags.push(x.slice(1).toLowerCase()); });
+        } else if (!desc) {
+          desc = t;
+        }
+      });
+      if (!tags.length) return; // карточки без тегов в поиск не попадают
+      out.push({
+        title: a.textContent.replace(/\s+/g, ' ').trim(),
+        href: new URL(a.getAttribute('href'), pageUrl).href,
+        blank: a.getAttribute('target') === '_blank',
+        desc: desc,
+        tags: tags.filter(unique)
+      });
+    });
+    return out;
+  }
+
+  function fetchPage(src) {
+    var url = new URL(src, location.href).href;
+    return fetch(url)
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
+      .then(function (h) { return parsePage(h, url); })
+      .catch(function () { return null; });
+  }
+
+  function load() {
+    try {
+      var c = JSON.parse(sessionStorage.getItem(CACHE_KEY));
+      if (c && Date.now() - c.t < CACHE_TTL && !/[?&]refresh/.test(location.search)) return Promise.resolve(c.cards);
+    } catch (e) {}
+    return Promise.all(SOURCES.map(fetchPage)).then(function (pages) {
+      var seen = {}, cards = [], ok = 0;
+      pages.forEach(function (list) {
+        if (list === null) return;
+        ok++;
+        list.forEach(function (c) {
+          if (seen[c.href]) return;
+          seen[c.href] = true;
+          cards.push(c);
+        });
+      });
+      if (!ok) throw new Error('nofetch');
+      if (ok === SOURCES.length) {
+        try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ t: Date.now(), cards: cards })); } catch (e) {}
+      }
+      return cards;
+    });
+  }
+
+  function tagLink(name, active, count) {
+    var a = el('a', 'tag' + (active ? ' active' : ''), '#' + name);
+    a.href = tagUrl(name);
+    if (count != null) a.appendChild(el('small', null, String(count)));
+    return a;
+  }
+
+  function renderCloud(cards) {
+    titleEl.textContent = 'TAGS';
+    document.title = 'TAGS';
+    var m = {};
+    cards.forEach(function (c) { c.tags.forEach(function (t) { m[t] = (m[t] || 0) + 1; }); });
+    var names = Object.keys(m).sort(function (a, b) { return m[b] - m[a] || a.localeCompare(b); });
+    app.textContent = '';
+    var box = el('div', 'card');
+    box.appendChild(el('p', 'tags-note', 'Тегов: ' + names.length + ', страниц: ' + cards.length));
+    var cloud = el('div', 'tag-cloud');
+    names.forEach(function (n) { cloud.appendChild(tagLink(n, false, m[n])); cloud.appendChild(document.createTextNode(' ')); });
+    box.appendChild(cloud);
+    app.appendChild(box);
+  }
+
+  function renderTag(cards, tag) {
+    var list = cards.filter(function (c) { return c.tags.indexOf(tag) !== -1; });
+    titleEl.textContent = '#' + tag;
+    document.title = '#' + tag;
+    app.textContent = '';
+    var head = el('div', 'card');
+    var back = el('a', 'tags-back', '← все теги');
+    back.href = 'tags.html';
+    head.appendChild(back);
+    head.appendChild(el('p', 'tags-note', list.length ? 'Страниц с тегом #' + tag + ': ' + list.length : 'Страниц с тегом #' + tag + ' нет.'));
+    app.appendChild(head);
+    list.forEach(function (c) {
+      var card = el('div', 'card');
+      var h = el('h2');
+      var a = el('a', null, c.title);
+      a.href = c.href;
+      if (c.blank) { a.target = '_blank'; a.rel = 'noopener'; }
+      h.appendChild(a);
+      card.appendChild(h);
+      if (c.desc) card.appendChild(el('p', null, c.desc));
+      var p = el('p', 'tags');
+      c.tags.forEach(function (t) { p.appendChild(tagLink(t, t === tag)); p.appendChild(document.createTextNode(' ')); });
+      card.appendChild(p);
+      app.appendChild(card);
+    });
+  }
+
+  var tag = (new URLSearchParams(location.search).get('tag') || '').trim().replace(/^#/, '').toLowerCase();
+
+  load().then(function (cards) {
+    if (tag) renderTag(cards, tag); else renderCloud(cards);
+  }).catch(function () {
+    app.textContent = '';
+    var box = el('div', 'card');
+    box.appendChild(el('p', 'tags-note', 'Не удалось загрузить страницы сайта. Если файл открыт с диска (file://), откройте сайт через GitHub Pages или локальный сервер.'));
+    app.appendChild(box);
+  });
+})();
+</script>
+<br><br><br><footer>lotositsh.github.io. All rights reserved. © 2026</footer></div> </body>
+</html>
