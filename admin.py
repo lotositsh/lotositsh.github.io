@@ -286,8 +286,12 @@ def preview_html(d):
 
 # ---------------------------------------------------------------- публикация
 def card_html(section, slug, title, en, tags, nl):
+    return card_html_href('./%s/%s.html' % (section, slug), title, en, tags, nl)
+
+
+def card_html_href(href, title, en, tags, nl):
     lines = ['<div class="card">',
-             "<h2><a href='./%s/%s.html'>%s<br>" % (section, slug, html.escape(title, quote=False)),
+             "<h2><a href='%s'>%s<br>" % (html.escape(href, quote=True), html.escape(title, quote=False)),
              '</a></h2>']
     if en:
         lines.append('<p>%s</p>' % html.escape(en, quote=False))
@@ -675,6 +679,201 @@ def save_article(d):
 
 
 # ---------------------------------------------------------------- сервер
+# ---------------------------------------------------------------- карточки (создать / изменить / удалить)
+CARD_PAGES = ['index.html'] + list(SECTIONS.values())
+HREF_RE = re.compile(r"""<h2>\s*<a\b[^>]*?\bhref\s*=\s*(['"])(.*?)\1""", re.S)
+
+
+def norm_href(h):
+    return re.sub(r'^(?:\./|/)+', '', html.unescape(h or '').strip())
+
+
+def card_href(c):
+    m = HREF_RE.search(c)
+    return html.unescape(m.group(2)).strip() if m else ''
+
+
+def fix_href(h):
+    h = (h or '').strip()
+    if not h:
+        raise ValueError('Укажите ссылку.')
+    if re.search(r'[\s<>\'"]', h) or re.match(r'(?i)^(?:javascript|data|vbscript):', h):
+        raise ValueError('Недопустимая ссылка (пробелы, кавычки и javascript: нельзя).')
+    if not re.match(r'^(?:[a-z][a-z0-9+.-]*:|//|\./|\.\./|/|#)', h, re.I):
+        h = './' + h
+    return h
+
+
+def card_fields(d):
+    title = clean(d, 'title')
+    if not title:
+        raise ValueError('Заполните название.')
+    return title, clean(d, 'en'), clean(d, 'tags'), fix_href(clean(d, 'href'))
+
+
+def card_pages_existing():
+    return [n for n in CARD_PAGES if (ROOT / n).is_file()]
+
+
+def backup_files(names):
+    base = ROOT / '_backup' / datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
+    b, i = base, 1
+    while b.exists():
+        i += 1
+        b = Path('%s-%d' % (base, i))
+    b.mkdir(parents=True)
+    for n in names:
+        shutil.copy2(str(ROOT / n), str(b / n))
+    return b
+
+
+def list_cards():
+    res, pos = [], {}
+    for name in card_pages_existing():
+        try:
+            s = read(ROOT / name)
+        except (OSError, UnicodeDecodeError):
+            continue
+        for m in CARD_RE.finditer(s):
+            href = card_href(m.group(0))
+            if not href:
+                continue
+            key = norm_href(href)
+            t, en, tags, standard = parse_card(m.group(0))
+            if key not in pos:
+                pos[key] = len(res)
+                res.append({'key': key, 'href': href, 'title': t, 'en': en, 'tags': tags_str(tags),
+                            'standard': True, 'pages': []})
+            c = res[pos[key]]
+            if name not in c['pages']:
+                c['pages'].append(name)
+            if not standard:
+                c['standard'] = False
+    return res
+
+
+def create_card(d):
+    title, en, tags_raw, href = card_fields(d)
+    tags = norm_tags(tags_raw)
+    key = norm_href(href)
+    pages = []
+    for n in (d.get('pages') if isinstance(d.get('pages'), list) else []):
+        if n in CARD_PAGES and n not in pages:
+            pages.append(n)
+    if not pages:
+        raise ValueError('Выберите хотя бы одну страницу.')
+    new = {}
+    for name in pages:
+        p = ROOT / name
+        if not p.is_file():
+            raise ValueError('Нет файла %s.' % name)
+        s = read(p)
+        for m in CARD_RE.finditer(s):
+            if norm_href(card_href(m.group(0))) == key:
+                raise ValueError('Карточка с такой ссылкой уже есть в %s.' % name)
+        idx = s.find('<div class="card">')
+        if idx == -1:
+            raise ValueError('В %s не нашёл ни одной карточки, не знаю, куда вставить.' % name)
+        nl = nl_of(s)
+        new[name] = s[:idx] + card_html_href(href, title, en, tags, nl) + nl + nl + s[idx:]
+    backup = backup_files(list(new))
+    for name, text in new.items():
+        write(ROOT / name, text)
+    return {'ok': True, 'key': key, 'pages': list(new), 'backup': '_backup/' + backup.name}
+
+
+def save_card(d):
+    key = norm_href(clean(d, 'key'))
+    title, en, tags_raw, href = card_fields(d)
+    o = d.get('orig') if isinstance(d.get('orig'), dict) else {}
+    tchg = title != clean(o, 'title')
+    echg = en != clean(o, 'en')
+    gchg = tags_raw != clean(o, 'tags')
+    try:
+        hchg = href != fix_href(clean(o, 'href'))
+    except ValueError:
+        hchg = True
+    if not (tchg or echg or gchg or hchg):
+        return {'ok': True, 'changed': False, 'notes': []}
+    newkey = norm_href(href)
+    names = card_pages_existing()
+    if hchg and newkey != key:
+        for name in names:
+            for m in CARD_RE.finditer(read(ROOT / name)):
+                if norm_href(card_href(m.group(0))) == newkey:
+                    raise ValueError('Карточка с такой ссылкой уже есть в %s.' % name)
+    res, notes, found = {}, [], 0
+    for name in names:
+        s = read(ROOT / name)
+        out, last = [], 0
+        for m in CARD_RE.finditer(s):
+            c = m.group(0)
+            if norm_href(card_href(c)) != key:
+                continue
+            found += 1
+            ct, cen, ctags, standard = parse_card(c)
+            chref = card_href(c)
+            if not standard:
+                notes.append('Карточка в %s нестандартная - её не менял.' % name)
+                continue
+            new = (title if tchg else ct, en if echg else cen,
+                   norm_tags(tags_raw) if gchg else ctags, href if hchg else chref)
+            if new == (ct, cen, ctags, chref):
+                continue
+            out.append(s[last:m.start()])
+            out.append(card_html_href(new[3], new[0], new[1], new[2], nl_of(s)))
+            last = m.end()
+        if out:
+            out.append(s[last:])
+            res[name] = ''.join(out)
+    if not found:
+        raise ValueError('Карточка не найдена (список мог устареть, обновите страницу).')
+    if not res:
+        return {'ok': True, 'changed': False, 'notes': notes}
+    backup = backup_files(list(res))
+    for name, text in res.items():
+        write(ROOT / name, text)
+    return {'ok': True, 'changed': True, 'key': newkey, 'pages': list(res),
+            'backup': '_backup/' + backup.name, 'notes': notes}
+
+
+def delete_card(d):
+    key = norm_href(clean(d, 'key'))
+    if not key:
+        raise ValueError('Не указана карточка.')
+    res, found = {}, 0
+    for name in card_pages_existing():
+        s = read(ROOT / name)
+        out, last = [], 0
+        for m in CARD_RE.finditer(s):
+            if norm_href(card_href(m.group(0))) != key:
+                continue
+            found += 1
+            gap = re.match(r'(?:[ \t]*\r?\n){0,2}', s[m.end():]).end()
+            out.append(s[last:m.start()])
+            last = m.end() + gap
+        if out:
+            out.append(s[last:])
+            res[name] = ''.join(out)
+    if not found:
+        raise ValueError('Карточка не найдена (список мог устареть, обновите страницу).')
+    article = None
+    if d.get('with_file'):
+        mm = re.match(r'^([a-z0-9_-]+)/([^/]+)\.html$', key)
+        if mm and mm.group(1) in SECTIONS:
+            article = (mm.group(1), article_path(mm.group(1), mm.group(2)))
+    backup = backup_files(list(res))
+    moved = None
+    if article:
+        dest = backup / article[0]
+        dest.mkdir(exist_ok=True)
+        shutil.move(str(article[1]), str(dest / article[1].name))
+        moved = '_backup/%s/%s/%s' % (backup.name, article[0], article[1].name)
+    for name, text in res.items():
+        write(ROOT / name, text)
+    return {'ok': True, 'pages': list(res), 'backup': '_backup/' + backup.name, 'moved': moved}
+
+
 # ---------------------------------------------------------------- git (pull / push, как push.bat)
 GIT_LOCK = threading.Lock()
 
@@ -721,6 +920,25 @@ def git_action(d):
                     ok = step('commit -m "%s"' % msg, 'commit', '-m', msg) == 0
             if ok:
                 ok = step('push', 'push') == 0
+        if not ok:
+            low = '\n'.join(log).lower()
+            if 'dubious ownership' in low or 'safe.directory' in low:
+                log.append('git не доверяет этой папке. Выполните один раз в терминале:\n'
+                           "  git config --global --add safe.directory '*'")
+            if any(k in low for k in ('could not read username', 'authentication failed', 'permission denied',
+                                      'invalid username', 'terminal prompts disabled', 'error: 403', 'returned error: 403')):
+                log.append('Похоже на ошибку авторизации. Выполните в терминале (Termux):\n'
+                           '  gh auth status        (у токена должен быть доступ repo)\n'
+                           '  gh auth setup-git     (подключает токен gh к git)\n'
+                           '  git remote -v         (адрес должен быть https://, не git@)')
+        if not ok:
+            try:
+                log.append('Диагностика:\n  папка: %s\n  remote: %s\n  credential.helper: %s' % (
+                    ROOT,
+                    git('remote', '-v')[1].replace('\n', '\n          ') or '(нет)',
+                    git('config', '--show-origin', '--get-all', 'credential.helper')[1].replace('\n', '\n          ') or '(не настроен)'))
+            except ValueError:
+                pass
         log.append('Готово.' if ok else 'Ошибка: git вернул ненулевой код.')
         return {'ok': ok, 'log': '\n\n'.join(log)}
     finally:
@@ -754,6 +972,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json([{'tag': t, 'count': c} for t, c in known_tags()])
         if path == '/api/articles':
             return self.send_json(list_articles())
+        if path == '/api/cards':
+            return self.send_json(list_cards())
         target = (ROOT / path.lstrip('/')).resolve()
         visible = ROOT in target.parents and not any(
             p.startswith(('.', '_')) for p in target.relative_to(ROOT).parts)
@@ -782,6 +1002,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(load_article(data))
             if route == '/api/save':
                 return self.send_json(save_article(data))
+            if route == '/api/card_create':
+                return self.send_json(create_card(data))
+            if route == '/api/card_save':
+                return self.send_json(save_card(data))
+            if route == '/api/card_delete':
+                return self.send_json(delete_card(data))
             if route == '/api/git':
                 return self.send_json(git_action(data))
             return self.send_json({'ok': False, 'error': 'unknown route'}, 404)
@@ -825,13 +1051,27 @@ textarea{min-height:280px;font-family:Consolas,monospace;font-size:14px}
 #editnote{margin:8px 0;padding:8px 10px;border-radius:6px;background:#fff8e1;font-size:13px;line-height:1.5}
 #editnote button{margin-top:6px;padding:4px 10px;border:1px solid #bbb;background:#f7f7f7;border-radius:6px;cursor:pointer}
 input:disabled,select:disabled,.bar button:disabled,#coverBtn:disabled{background:#eee;color:#888;cursor:not-allowed}
+.cnote{margin:8px 0;padding:8px 10px;border-radius:6px;background:#fff8e1;font-size:13px;line-height:1.5}
+#cPages label{display:inline-flex;gap:4px;align-items:center;margin:2px 10px 2px 0;font-size:14px;color:#222}
+#cPages input,#cFileBox input{width:auto}
+#cFileBox label{display:flex;gap:6px;align-items:center;color:#222}
+.gbtn{padding:10px 18px;border:1px solid #bbb;background:#f7f7f7;border-radius:6px;font-size:15px;cursor:pointer}
+.gbtn.del{background:#d9534f;color:#fff;border-color:#d9534f}
+#cMsg{margin-top:12px;padding:10px;border-radius:6px;display:none;font-size:14px;line-height:1.5}
+#cMsg.ok{display:block;background:#e6f4ea}#cMsg.err{display:block;background:#fdecea}
+#clist{max-height:75vh;overflow:auto;margin-top:8px}
+.crow{padding:8px 10px;border:1px solid #e2e2e2;border-radius:8px;margin-bottom:6px;cursor:pointer}
+.crow:hover{background:#f5f9ff}.crow.on{border-color:#0065cc;background:#eaf2fb}
+.crow small{display:block;color:#777;word-break:break-all}
+.crow .pg{display:inline-block;margin:3px 4px 0 0;padding:0 7px;border-radius:10px;background:#e4e4e4;font-size:11px}
 iframe{width:100%;height:80vh;border:1px solid #ddd;border-radius:8px;background:#fff}
 </style></head><body>
 <header><span>Админка сайта</span><span class="sp"></span><button type="button" id="gitPull" title="git pull">Pull (скачать)</button><button type="button" id="gitPush" title="git add . + commit + push">Push (загрузить)</button></header>
 <div id="gitbox" hidden><b id="gitTitle"></b><pre id="gitlog"></pre></div>
 <main>
 <div class="box">
-<div class="tabs"><button type="button" id="tabNew" class="on">Новая статья</button><button type="button" id="tabEdit">Редактировать</button></div>
+<div class="tabs"><button type="button" id="tabNew" class="on">Новая статья</button><button type="button" id="tabEdit">Редактировать</button><button type="button" id="tabCards">Карточки</button></div>
+<div id="artForm">
 <div id="picker" hidden>
 <input id="q" placeholder="Поиск по названию или имени файла…">
 <select id="art" size="9"></select>
@@ -863,7 +1103,25 @@ iframe{width:100%;height:80vh;border:1px solid #ddd;border-radius:8px;background
 <button class="pub" id="pub" type="button">Опубликовать</button>
 <div id="msg"></div>
 </div>
-<div class="box"><b>Предпросмотр</b><iframe id="pv"></iframe></div>
+<div id="cardsView" hidden>
+<div class="cnote" id="cnote"></div>
+<label>Название</label><input id="cTitle">
+<label>Название на английском</label><input id="cEn">
+<label>Теги (#a #b)</label><input id="cTags" placeholder="#termux #android">
+<label>Ссылка</label><input id="cHref" placeholder="./it/my-article.html или https://...">
+<div id="cPagesBox"><label>Добавить на страницы</label><div id="cPages"></div></div>
+<div id="cFileBox" hidden><label><input type="checkbox" id="cDelFile"> при удалении перенести файл статьи в _backup</label></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+<button class="pub" id="cSave" type="button" style="margin-top:0">Создать карточку</button>
+<button type="button" id="cNew" class="gbtn">Новая</button>
+<button type="button" id="cDel" class="gbtn del" hidden>Удалить</button>
+</div>
+<div id="cMsg"></div>
+</div>
+</div>
+<div class="box" id="pvBox"><b>Предпросмотр</b><iframe id="pv"></iframe></div>
+<div class="box" id="cardsList" hidden><b>Карточки на сайте</b> <span class="hint" id="ccount"></span>
+<input id="cq" placeholder="Поиск по названию, ссылке, тегам..." style="margin-top:8px"><div id="clist"></div></div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -948,9 +1206,13 @@ $('coverFile').onchange=async e=>{
 // ---------- редактирование существующих статей
 let articles=[];
 const LOCK=['title','en','desc','keys','tags','image','coverBtn'];
-function setTab(edit){
-  $('tabNew').classList.toggle('on',!edit);$('tabEdit').classList.toggle('on',edit);
+function setTab(mode){
+  const cards=mode==='cards',edit=mode===true;
+  $('tabNew').classList.toggle('on',mode===false);$('tabEdit').classList.toggle('on',edit);
+  $('tabCards').classList.toggle('on',cards);
   $('picker').hidden=!edit;
+  $('artForm').hidden=cards;$('cardsView').hidden=!cards;
+  $('pvBox').hidden=cards;$('cardsList').hidden=!cards;
 }
 function applyMode(){
   const m=editing?editing.mode:'new';
@@ -1033,6 +1295,75 @@ $('tabNew').onclick=()=>{
 };
 $('q').addEventListener('input',renderList);
 $('art').onchange=()=>{const v=$('art').value;if(!v)return;const i=v.indexOf('/');openArticle(v.slice(0,i),v.slice(i+1))};
+// ---------- карточки
+let cards=[],cardEd=null,cardOrig=null;
+function buildPages(){
+  const box=$('cPages');box.textContent='';
+  [['index.html','Главная']].concat([...$('section').options].map(o=>[o.value+'.html',o.textContent])).forEach(p=>{
+    const l=document.createElement('label'),c=document.createElement('input');
+    c.type='checkbox';c.value=p[0];c.checked=(p[0]==='index.html');
+    l.append(c,p[1]);box.appendChild(l);
+  });
+}
+function cardForm(c){
+  cardEd=c;
+  $('cTitle').value=c?c.title:'';$('cEn').value=c?c.en:'';$('cTags').value=c?c.tags:'';$('cHref').value=c?c.href:'';
+  cardOrig=c?{title:c.title,en:c.en,tags:c.tags,href:c.href}:null;
+  $('cPagesBox').hidden=!!c;$('cDel').hidden=!c;
+  $('cSave').textContent=c?'Сохранить карточку':'Создать карточку';
+  const n=$('cnote');
+  n.textContent=c?('Редактирование: '+c.key+'. Изменения применятся на всех страницах, где есть карточка ('+c.pages.join(', ')+'). Файл статьи не переименовывается.')
+    :'Новая карточка. Для статьи укажите ссылку вида ./it/имя.html, можно и внешний адрес https://...';
+  if(c&&!c.standard)n.append(document.createElement('br'),'Нестандартная разметка: такие карточки админка не меняет, только удаляет.');
+  $('cFileBox').hidden=!(c&&/^[a-z0-9_-]+\/[^\/]+\.html$/.test(c.key));$('cDelFile').checked=false;
+  renderCards();
+}
+async function loadCards(){cards=await (await fetch('/api/cards')).json();renderCards()}
+function renderCards(){
+  const q=$('cq').value.trim().toLowerCase(),box=$('clist');box.textContent='';
+  const list=cards.filter(c=>!q||(c.title+' '+c.key+' '+c.en+' '+c.tags).toLowerCase().includes(q));
+  $('ccount').textContent='Всего: '+cards.length+(q?', найдено: '+list.length:'');
+  list.forEach(c=>{
+    const d=document.createElement('div');d.className='crow'+(cardEd&&cardEd.key===c.key?' on':'');
+    const b=document.createElement('b'),s=document.createElement('small');
+    b.textContent=c.title||'(без названия)';s.textContent=c.key+(c.tags?'  '+c.tags:'');
+    d.append(b,s);
+    c.pages.forEach(p=>{const g=document.createElement('span');g.className='pg';g.textContent=p.replace('.html','');d.appendChild(g)});
+    d.onclick=()=>{cardForm(c);$('cMsg').className='';$('cMsg').textContent=''};
+    box.appendChild(d);
+  });
+}
+$('cq').addEventListener('input',renderCards);
+$('tabCards').onclick=async()=>{setTab('cards');await loadCards()};
+$('cNew').onclick=()=>{cardForm(null);$('cMsg').className='';$('cMsg').textContent='';$('cTitle').focus()};
+$('cSave').onclick=async()=>{
+  const m=$('cMsg'),d={title:$('cTitle').value,en:$('cEn').value,tags:$('cTags').value,href:$('cHref').value};
+  let r;
+  if(cardEd){d.key=cardEd.key;d.orig=cardOrig;r=await post('/api/card_save',d)}
+  else{d.pages=[...document.querySelectorAll('#cPages input:checked')].map(x=>x.value);r=await post('/api/card_create',d)}
+  m.className=r.ok?'ok':'err';m.textContent='';
+  if(!r.ok){m.textContent=r.error;return}
+  if(cardEd&&!r.changed){
+    m.textContent='Изменений нет, файлы не тронуты.';
+    (r.notes||[]).forEach(t=>m.append(document.createElement('br'),t));return;
+  }
+  m.append((cardEd?'Сохранено в: ':'Создано в: ')+r.pages.join(', ')+'. Копии: '+r.backup+'.');
+  (r.notes||[]).forEach(t=>m.append(document.createElement('br'),t));
+  m.append(document.createElement('br'),'Осталось залить изменения на GitHub.');
+  await loadCards();
+  const c=cards.find(x=>x.key===r.key);if(c)cardForm(c);
+};
+$('cDel').onclick=async()=>{
+  if(!cardEd||!confirm('Удалить карточку «'+cardEd.title+'» со страниц: '+cardEd.pages.join(', ')+'?'))return;
+  const m=$('cMsg'),r=await post('/api/card_delete',{key:cardEd.key,with_file:$('cDelFile').checked&&!$('cFileBox').hidden});
+  m.className=r.ok?'ok':'err';m.textContent='';
+  if(!r.ok){m.textContent=r.error;return}
+  m.append('Удалено из: '+r.pages.join(', ')+'. Копии: '+r.backup+'.');
+  if(r.moved)m.append(document.createElement('br'),'Файл статьи перенесён в '+r.moved+'.');
+  m.append(document.createElement('br'),'Осталось залить изменения на GitHub.');
+  cardForm(null);await loadCards();
+};
+buildPages();cardForm(null);
 // ---------- git: pull / push
 async function runGit(action){
   const btns=[$('gitPull'),$('gitPush')],box=$('gitbox');
