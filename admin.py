@@ -347,22 +347,25 @@ def publish(d):
 
 
 IMG_EXT = 'webp|png|jpe?g|gif|svg'
-FILE_EXT = 'pdf|zip|rar|7z|gz|apk|txt|md|json|csv|docx?|xlsx?|pptx?|mp3|mp4|webm|ogg|wav'
 MAX_UPLOAD = 50 * 1024 * 1024
 
 
 def upload(d):
     """Сохраняет файл (data URL от браузера): в <рубрика>/img/, а без рубрики - в общую img/.
-    По умолчанию только картинки; с флагом files ещё документы, архивы, apk, аудио и видео."""
+    По умолчанию только картинки; с флагом files - любые файлы."""
     section = clean(d, 'section')
     if section and section not in SECTIONS:
         raise ValueError('Выберите рубрику.')
     anyfile = bool(d.get('files'))
-    m = re.match(r'^(.*)\.(%s)$' % (IMG_EXT + '|' + FILE_EXT if anyfile else IMG_EXT), clean(d, 'name').lower())
+    if anyfile:   # любой файл; расширение оставляем, если оно из латинских букв и цифр
+        m = re.match(r'^(.*?)(?:\.([a-z0-9]{1,12}))?$', clean(d, 'name').lower(), re.S)
+    else:
+        m = re.match(r'^(.*)\.(%s)$' % IMG_EXT, clean(d, 'name').lower())
     if not m:
-        raise ValueError('Этот тип файла не разрешён.' if anyfile else 'Нужна картинка: webp, png, jpg, gif или svg.')
+        raise ValueError('Нужна картинка: webp, png, jpg, gif или svg.')
     stem = re.sub(r'[^a-z0-9]+', '-', m.group(1)).strip('-') or ('file' if anyfile else 'image')
-    ext = m.group(2)
+    ext = m.group(2) or ''
+    dot = '.' + ext if ext else ''
     data = re.match(r'^data:[^;,]*;base64,(.+)$', clean(d, 'data'), re.S)
     if not data:
         raise ValueError('Не удалось прочитать файл.')
@@ -370,9 +373,9 @@ def upload(d):
         raise ValueError('Файл больше %d МБ.' % (MAX_UPLOAD // 1024 // 1024))
     folder = ROOT / section / 'img' if section else ROOT / 'img'
     folder.mkdir(parents=True, exist_ok=True)
-    target, i = folder / ('%s.%s' % (stem, ext)), 2
+    target, i = folder / (stem + dot), 2
     while target.exists():  # не перезаписываем: image.png -> image-2.png
-        target = folder / ('%s-%d.%s' % (stem, i, ext))
+        target = folder / ('%s-%d%s' % (stem, i, dot))
         i += 1
     target.write_bytes(base64.b64decode(data.group(1)))
     return {'ok': True, 'name': target.name}
