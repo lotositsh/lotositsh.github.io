@@ -346,19 +346,28 @@ def publish(d):
     }
 
 
+IMG_EXT = 'webp|png|jpe?g|gif|svg'
+FILE_EXT = 'pdf|zip|rar|7z|gz|apk|txt|md|json|csv|docx?|xlsx?|pptx?|mp3|mp4|webm|ogg|wav'
+MAX_UPLOAD = 50 * 1024 * 1024
+
+
 def upload(d):
-    """Сохраняет картинку (data URL от браузера): в <рубрика>/img/, а без рубрики - в общую img/."""
+    """Сохраняет файл (data URL от браузера): в <рубрика>/img/, а без рубрики - в общую img/.
+    По умолчанию только картинки; с флагом files ещё документы, архивы, apk, аудио и видео."""
     section = clean(d, 'section')
     if section and section not in SECTIONS:
         raise ValueError('Выберите рубрику.')
-    m = re.match(r'^(.*)\.(webp|png|jpe?g|gif|svg)$', clean(d, 'name').lower())
+    anyfile = bool(d.get('files'))
+    m = re.match(r'^(.*)\.(%s)$' % (IMG_EXT + '|' + FILE_EXT if anyfile else IMG_EXT), clean(d, 'name').lower())
     if not m:
-        raise ValueError('Нужна картинка: webp, png, jpg, gif или svg.')
-    stem = re.sub(r'[^a-z0-9]+', '-', m.group(1)).strip('-') or 'image'
+        raise ValueError('Этот тип файла не разрешён.' if anyfile else 'Нужна картинка: webp, png, jpg, gif или svg.')
+    stem = re.sub(r'[^a-z0-9]+', '-', m.group(1)).strip('-') or ('file' if anyfile else 'image')
     ext = m.group(2)
     data = re.match(r'^data:[^;,]*;base64,(.+)$', clean(d, 'data'), re.S)
     if not data:
-        raise ValueError('Не удалось прочитать картинку.')
+        raise ValueError('Не удалось прочитать файл.')
+    if len(data.group(1)) * 3 // 4 > MAX_UPLOAD:
+        raise ValueError('Файл больше %d МБ.' % (MAX_UPLOAD // 1024 // 1024))
     folder = ROOT / section / 'img' if section else ROOT / 'img'
     folder.mkdir(parents=True, exist_ok=True)
     target, i = folder / ('%s.%s' % (stem, ext)), 2
@@ -1097,9 +1106,11 @@ iframe{width:100%;height:80vh;border:1px solid #ddd;border-radius:8px;background
 <button type="button" data-b="<b>|</b>">Жирный</button>
 <button type="button" id="imgBtn">Картинка</button>
 <input type="file" id="imgFile" accept="image/*" hidden>
+<button type="button" id="fileBtn">Файл</button>
+<input type="file" id="fileFile" hidden>
 </div>
 <textarea id="text" placeholder="Каждая строка = отдельный абзац &lt;p&gt;. Код между строками '''"></textarea>
-<div class="hint">Каждая строка = свой &lt;p&gt;. "## " в начале строки = заголовок. Код между строками ''' и '''. «Картинка» копирует файл в папку img/ выбранной рубрики. HTML-блок (картинка, список) держится до первой пустой строки.</div>
+<div class="hint">Каждая строка = свой &lt;p&gt;. "## " в начале строки = заголовок. Код между строками ''' и '''. «Картинка» и «Файл» копируют файл в папку img/ выбранной рубрики («Файл» ещё и вставляет ссылку для скачивания). HTML-блок (картинка, список) держится до первой пустой строки.</div>
 <button class="pub" id="pub" type="button">Опубликовать</button>
 <div id="msg"></div>
 </div>
@@ -1178,8 +1189,8 @@ function loadTagsAgain(){$('chips').textContent='';loadTags().then(paintChips)}
 function fileToDataUrl(file){
   return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(file)});
 }
-async function uploadFile(file,section){
-  return post('/api/upload',{name:file.name,section:section,data:await fileToDataUrl(file)});
+async function uploadFile(file,section,files){
+  return post('/api/upload',{name:file.name,section:section,files:!!files,data:await fileToDataUrl(file)});
 }
 // картинка в статью: файл копируется в <рубрика>/img/, в текст вставляется блок со ссылкой
 $('imgBtn').onclick=()=>$('imgFile').click();
@@ -1189,6 +1200,23 @@ $('imgFile').onchange=async e=>{
     const r=await uploadFile(f,$('section').value);
     if(!r.ok){alert(r.error);return}
     const block='\n\n<br>\n<div class="text_image">\n    <center>\n    <img src="img/'+r.name+'" alt="">\n    </center>\n</div>\n<br>\n\n';
+    const t=$('text'),s=t.selectionStart,en=t.selectionEnd;
+    t.setRangeText(block,s,en,'end');t.focus();schedule();
+  }catch(err){alert(err.message)}
+};
+// любой файл (pdf, zip, apk, mp3...): копируется в <рубрика>/img/, в текст вставляется ссылка для скачивания
+$('fileBtn').onclick=()=>$('fileFile').click();
+$('fileFile').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  if(f.size>50*1024*1024){alert('Файл больше 50 МБ.');return}
+  try{
+    const r=await uploadFile(f,$('section').value,true);
+    if(!r.ok){alert(r.error);return}
+    const isImg=/\.(webp|png|jpe?g|gif|svg)$/i.test(r.name);
+    const label=f.name.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    const block=isImg
+      ?'\n\n<br>\n<div class="text_image">\n    <center>\n    <img src="img/'+r.name+'" alt="">\n    </center>\n</div>\n<br>\n\n'
+      :'\n\nСкачать: <a href="img/'+r.name+'" download>'+label+'</a>\n\n';
     const t=$('text'),s=t.selectionStart,en=t.selectionEnd;
     t.setRangeText(block,s,en,'end');t.focus();schedule();
   }catch(err){alert(err.message)}
