@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../css/text.css">
+<script src="../css/script.js"></script>
+<link rel="icon" type="image/png" sizes="192x192" href="../img/favicon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<!-- Primary Meta Tags -->
+<title>Запуск ии Qwen3.5 локально</title>
+<meta name="title" content="Запуск ии Qwen3.5 локально" />
+<meta name="description" content="Running Qwen3.5 AI locally" />
+<meta name="keywords" content="colab">
+
+<!-- Open Graph / Facebook -->
+<meta property="og:type" content="article" />
+<meta property="og:title" content="Запуск ии Qwen3.5 локально" />
+<meta property="og:description" content="Running Qwen3.5 AI locally" />
+<meta property="og:image" content="https://lotositsh.github.io/img/images.png" />
+
+<!-- Twitter -->
+<meta property="twitter:card" content="summary_large_image" />
+<meta property="twitter:title" content="Запуск ии Qwen3.5 локально" />
+<meta property="twitter:description" content="Running Qwen3.5 AI locally" />
+<meta property="twitter:image" content="https://lotositsh.github.io/img/images.png" />
+
+</head>
+
+<body>
+<div class="size1">
+  <div class="header">
+    <h2>DzenIT</h2>
+  </div>
+  <div class="topnav">
+    <a href="../index.html">HOME</a>
+    <a href="../zen.html">ZEN</a>
+    <a href="../it.html">IT</a>
+    <a href="../soft.html">SOFT</a>
+    <a href="../apk.html">APK</a>
+    <a href="../live.html">LIVE</a>
+    <a href="../game.html">GAME</a>
+    <a href="../other.html">OTHER</a>
+    <a href="../w.html">W</a>
+    <a href="../about.html">CONTACT</a>
+    <a href="#" id="searchLink">SEARCH</a>
+    <script>
+      document.getElementById('searchLink').addEventListener('click', function(event) {
+        event.preventDefault(); // Prevent the default behavior of the link
+        var searchBox = document.getElementById('searchBox');
+        if (searchBox.style.display === 'none' || searchBox.style.display === '') {
+          searchBox.style.display = 'block';
+        } else {
+          searchBox.style.display = 'none';
+        }
+      });
+    </script>
+
+    <div id="searchBox" style="display: none;">
+<table border="0" cellpadding="0" cellspacing="0">
+<tr>
+<td colspan="2" style="font-family: Arial, Helvetica, sans-serif; font-size: 7.5pt;">
+<form accept-charset="utf-8" action="https://search.freefind.com/find.html" method="get" style="margin:0px; margin-top:4px;" target="_blank">
+<input name="si" type="hidden" value="41025751"/>
+<input name="pid" type="hidden" value="r"/>
+<input name="n" type="hidden" value="0"/>
+<input name="_charset_" type="hidden" value=""/>
+<input name="bcd" type="hidden" value="&divide;"/>
+<input name="query" size="15" type="text"/>
+<input type="submit" value="search"/>
+</form>
+</td>
+</tr>
+<tr>
+</tr>
+</table>
+    </div>
+  </div>
+  <a href="#top" class="scroll-to-top">Up</a>
+  <center><h1>Запуск ии Qwen3.5 локально</h1></center>
+
+<h2>Running Qwen3.5 AI locally</h2>
+
+<p>Скачать: <a href="img/deepseek-qwen9b-colab.ipynb" download>deepseek_qwen9b_colab.ipynb</a></p>
+
+<p><a href="https://t.me/dzenit_xyz/109" target="_blank" rel="noopener noreferrer">DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf</a></p>
+
+<p><a href="https://t.me/dzenit_xyz/111" target="_blank" rel="noopener noreferrer">DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q8_0.gguf</a></p>
+
+<p>Квантование (файл модели 9B, примерно):</p>
+
+<p>Q4_K_M: 5,5–6 ГБ</p>
+
+<p>Q5_K_M: 6,5–7 ГБ</p>
+
+<p>Q6_K: 7,5–8 ГБ</p>
+
+<p>Q8_0: 9,5–10 ГБ</p>
+
+<p>CTX (длина памяти разговора в токенах):</p>
+
+<p>4096: короткие вопросы</p>
+
+<p>8192: обычный чат</p>
+
+<p>16384: длинные диалоги и тексты</p>
+
+<p>32768: большие документы</p>
+
+<p>При Т4</p>
+
+<p>Для вашей 9B, по моей оценке:</p>
+
+<p>Q4_K_M: 65536 должно поместиться спокойно, 131072 вероятно тоже;</p>
+
+<p>Q8_0: надёжнее 32768–65536.</p>
+
+<p>Расположение:</p>
+
+<br>
+<div class="text_image">
+    <center>
+    <img src="img/1.jpg" alt="">
+    </center>
+</div>
+<br>
+
+<p>Собирает модель lama, качает, сохраняет на гугл драйв. При повторном запуске, можно не качать, просто запустить.</p>
+
+<br><br><br><footer>lotositsh.github.io. All rights reserved. &copy; 2026</footer>
+</div>
+</body>
+</html>
