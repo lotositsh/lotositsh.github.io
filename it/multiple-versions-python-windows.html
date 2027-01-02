@@ -81,28 +81,39 @@
 </div>
 <a href="#top" class="scroll-to-top">Up</a>
   <center><h1>Несколько версий Python для Windows: установка и использование</h1></center>
-  
 
-  <h2>1. Скачать Python</h2>
-  <p>Выберите нужную версию на <a href="https://www.python.org/downloads/">официальном сайте</a>.</p>
+<h2>1. Скачать Python</h2>
 
-  <h2>2. Установка</h2>
-  <p>Запустите установщик, снимите галочку <code><b>Add Python to PATH</b></code> (если нужно избежать конфликтов).</p>
+<p>Выберите нужную версию на <a href="https://www.python.org/downloads/">официальном сайте</a>.</p>
 
-  <h2>3. Проверка версий</h2>
+<h2>2. Установка</h2>
+
+<p>Запустите установщик, снимите галочку <code><b>Add Python to PATH</b></code> (если нужно избежать конфликтов).</p>
+
+<h2>3. Проверка версий</h2>
+
 <pre>py -0  # список установленных версий и текущей по умолчанию</pre>
-<pre>py -3.12 </pre> 
+<pre>py -3.12 </pre>
 
-  <h2>4. Создание виртуального окружения</h2>
+<h2>4. Создание виртуального окружения</h2>
+
 <pre>py -3.12 -m venv venv  </pre>
-<pre>venv\Scripts\activate </pre> 
+<pre>venv\Scripts\activate </pre>
 
-  <h2>5. Проверка версии Python</h2>
+<h2>5. Проверка версии Python</h2>
+
 <pre>python -V  # текущая версия в окружении</pre>
 <pre>deactivate </pre>
 
+<h2>bat скрипт для быстрого запуска</h2>
 
-  
+<pre class="code">@echo off
+cd /d "%~dp0"
+py -3.12 -m venv venv
+call venv\Scripts\activate
+python -V
+cmd /k</pre>
+<button class="copy-button" onclick="copyCode(1)">Copy</button>
 
 <br><br><br><footer>lotositsh.github.io. All rights reserved. © 2026</footer></div> </body>
 </html>
